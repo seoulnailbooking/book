@@ -565,8 +565,14 @@
 
       try {
         const url = `${API_URL}?action=slots&date=${encodeURIComponent(dateStr)}&duration=${totalDuration}&designer=${encodeURIComponent(selectedDesigner)}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
         const data = await res.json();
+        if (data.ok === false) {
+          throw new Error(data.error || 'API 응답 오류');
+        }
         const slots = data.slots || [];
 
         box.innerHTML = '';
@@ -591,7 +597,7 @@
         });
       } catch (err) {
         box.className = 'msg';
-        box.textContent = '시간 조회 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
+        box.textContent = `시간 조회 중 오류가 발생했습니다 (${err.message}). 잠시 후 다시 시도해 주세요.`;
       }
     }
 
@@ -615,6 +621,7 @@
       try {
         const res = await fetch(API_URL, {
           method: 'POST',
+          redirect: 'follow',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             date, time: selectedTime, name, phone, email, notes,
@@ -631,7 +638,7 @@
           loadSlots();
         }
       } catch (err) {
-        alert('예약 처리 중 통신 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+        alert(`예약 처리 중 통신 오류가 발생했습니다 (${err.message}). 잠시 후 다시 시도해 주세요.`);
       } finally {
         btn.disabled = false;
         btn.textContent = '예약 확정하기 · Confirm Booking';
