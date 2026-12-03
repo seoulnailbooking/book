@@ -140,4 +140,296 @@
     const API_URL = "https://script.google.com/macros/s/AKfycbyQvRAIxYWD5WK3Var61vXvwKGQuYd-eKg7hbn_IDv4KokK1cDJ2Z-exnz6zeEry8f2bA/exec";
 
     const MENU_ITEMS = [
-      { cat: "네일 · Nail Services", name: "Gel Mani · 젤 매니큐어", price: 50,
+      { cat: "네일 · Nail Services", name: "Gel Mani · 젤 매니큐어", price: 50, duration: 60 },
+      { cat: "네일 · Nail Services", name: "Gel Pedi · 젤 페디큐어", price: 60, duration: 60 },
+      { cat: "네일 · Nail Services", name: "Cat Eye · 캣아이 젤", price: 68, duration: 75 },
+      { cat: "네일 · Nail Services", name: "Regular Mani · 일반 매니큐어", price: 33, duration: 45 },
+      { cat: "네일 · Nail Services", name: "Regular Pedi · 일반 페디큐어", price: 43, duration: 50 },
+      { cat: "네일 · Nail Services", name: "Gel Combo (Mani + Pedi) · 젤 콤보", price: 102, duration: 110 },
+      { cat: "네일 · Nail Services", name: "Regular Combo (Mani + Pedi) · 일반 콤보", price: 70, duration: 90 },
+      { cat: "네일 · Nail Services", name: "Gel X / Acrylic · 젤엑스 / 아크릴 연장", price: 80, duration: 90 },
+      { cat: "네일 · Nail Services", name: "Kids Mani (under 10) · 키즈 매니큐어", price: 25, duration: 30 },
+      { cat: "뷰티 & 스파 · Beauty & Spa", name: "Silk Hydration Facial · 실크 수분 페이셜", price: 88, duration: 60 },
+      { cat: "뷰티 & 스파 · Beauty & Spa", name: "Micro Needling · 마이크로 니들링", price: 78, duration: 60 },
+      { cat: "뷰티 & 스파 · Beauty & Spa", name: "Eyelash Extension · 속눈썹 연장", price: 75, duration: 90 },
+      { cat: "뷰티 & 스파 · Beauty & Spa", name: "Moist Eyelash Lift · 모이스트 속눈썹 펌", price: 58, duration: 60 },
+      { cat: "뷰티 & 스파 · Beauty & Spa", name: "Black Head / Acne · 블랙헤드 / 트러블 케어", price: 68, duration: 60 },
+      { cat: "뷰티 & 스파 · Beauty & Spa", name: "Back & Shoulder Care · 등·어깨 케어", price: 88, duration: 60 }
+    ];
+
+    const DESIGNER_HOURS = {
+      Haley:  { 1: [10, 15], 2: [10, 15], 4: [10, 15], 5: [10, 15], 6: [10, 15] },
+      Liz:    { 0: [10, 18], 2: [10, 18], 3: [10, 18], 4: [10, 18], 5: [10, 18], 6: [10, 18] },
+      Janice: { 1: [10, 18], 2: [10, 18], 3: [10, 18], 4: [10, 18], 5: [10, 16] },
+      Sunny:  { 1: [12, 18], 2: [12, 18], 3: [12, 18], 4: [12, 18], 5: [12, 18], 6: [12, 18] }
+    };
+
+    const DESIGNER_DEFAULT_DESC = {
+      Haley: "Mon, Tue, Thu–Sat · 10:00 AM – 3:00 PM",
+      Liz: "Tue–Sun · 10:00 AM – 6:00 PM",
+      Janice: "Mon–Thu 10–6 / Fri 10–4",
+      Sunny: "Mon–Sat · 12:00 PM – 6:00 PM"
+    };
+
+    let selectedIndices = new Set();
+    let selectedDesigner = "ANY";
+    let selectedTime = null;
+
+    function callApi(params) {
+      return new Promise((resolve, reject) => {
+        if (!API_URL || API_URL.startsWith("여기에_")) {
+          reject(new Error("API_URL이 아직 설정되지 않았습니다."));
+          return;
+        }
+        const callbackName = "gasCallback_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+        const script = document.createElement("script");
+        let timer = null;
+
+        function cleanup() {
+          if (timer) clearTimeout(timer);
+          try { delete window[callbackName]; } catch (e) { window[callbackName] = undefined; }
+          if (script && script.parentNode) script.parentNode.removeChild(script);
+        }
+
+        window[callbackName] = function (data) {
+          cleanup();
+          resolve(data);
+        };
+
+        script.onerror = function () {
+          cleanup();
+          reject(new Error("스크립트 응답을 불러오지 못했습니다 (JSONP load error)."));
+        };
+
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error("요청 시간이 초과되었습니다 (Timeout)."));
+        }, 15000);
+
+        const query = Object.assign({}, params, { callback: callbackName });
+        const qs = new URLSearchParams(query).toString();
+        script.src = `${API_URL}?${qs}`;
+        document.body.appendChild(script);
+      });
+    }
+
+    function getTomorrowStr() {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function init() {
+      const container = document.getElementById('menu-container');
+      let currentCat = "";
+      MENU_ITEMS.forEach((item, idx) => {
+        if (item.cat !== currentCat) {
+          currentCat = item.cat;
+          const catEl = document.createElement('div');
+          catEl.className = 'category-label';
+          catEl.textContent = currentCat;
+          container.appendChild(catEl);
+        }
+        const div = document.createElement('div');
+        div.className = 'service-item';
+        div.id = 'item-' + idx;
+        div.onclick = () => toggleItem(idx);
+        div.innerHTML = `
+          <div class="service-info">
+            <span class="service-name">${item.name}</span>
+            <span class="service-meta">예상 소요시간 · Est. Duration: 약 ${item.duration} mins (${item.duration}분)</span>
+          </div>
+          <div class="service-price">$${item.price}</div>
+        `;
+        container.appendChild(div);
+      });
+
+      const tomorrow = getTomorrowStr();
+      const dateInput = document.getElementById('booking-date');
+      dateInput.min = tomorrow;
+      dateInput.value = tomorrow;
+      updateDesignerAvailability();
+    }
+
+    function onDateChange() {
+      const dateInput = document.getElementById('booking-date');
+      const tomorrow = getTomorrowStr();
+      if (dateInput.value && dateInput.value < tomorrow) {
+        alert('당일 온라인 예약은 불가합니다. 내일 이후 날짜를 선택해 주세요.\nSame-day online booking is unavailable. Please select tomorrow or later.');
+        dateInput.value = tomorrow;
+      }
+      updateDesignerAvailability();
+      loadSlots();
+    }
+
+    function updateDesignerAvailability() {
+      const dateStr = document.getElementById('booking-date').value;
+      if (!dateStr) return;
+      const parts = dateStr.split('-');
+      const dayOfWeek = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)).getDay();
+
+      ['Haley', 'Liz', 'Janice', 'Sunny'].forEach(name => {
+        const btn = document.querySelector(`.designer-btn[data-designer="${name}"]`);
+        const sub = document.getElementById(`sub-${name}`);
+        const shift = DESIGNER_HOURS[name][dayOfWeek];
+
+        if (!shift) {
+          btn.disabled = true;
+          sub.textContent = "선택한 요일 휴무 · Off on selected day";
+          if (selectedDesigner === name) {
+            const anyBtn = document.querySelector('.designer-btn[data-designer="ANY"]');
+            selectDesigner('ANY', anyBtn, false);
+          }
+        } else {
+          btn.disabled = false;
+          sub.textContent = DESIGNER_DEFAULT_DESC[name];
+        }
+      });
+    }
+
+    function toggleItem(idx) {
+      const el = document.getElementById('item-' + idx);
+      if (selectedIndices.has(idx)) {
+        selectedIndices.delete(idx);
+        el.classList.remove('selected');
+      } else {
+        selectedIndices.add(idx);
+        el.classList.add('selected');
+      }
+      updateSummary();
+      loadSlots();
+    }
+
+    function selectDesigner(designer, btnEl, triggerLoad = true) {
+      selectedDesigner = designer;
+      document.querySelectorAll('.designer-btn').forEach(b => b.classList.remove('active'));
+      btnEl.classList.add('active');
+      if (triggerLoad) loadSlots();
+    }
+
+    function getTotals() {
+      let totalDuration = 0;
+      let totalPrice = 0;
+      let names = [];
+      selectedIndices.forEach(idx => {
+        totalDuration += MENU_ITEMS[idx].duration;
+        totalPrice += MENU_ITEMS[idx].price;
+        names.push(MENU_ITEMS[idx].name);
+      });
+      return { totalDuration, totalPrice, servicesText: names.join(', ') };
+    }
+
+    function updateSummary() {
+      const { totalDuration, totalPrice } = getTotals();
+      document.getElementById('total-time').textContent = totalDuration;
+      document.getElementById('total-price').textContent = totalPrice;
+    }
+
+    async function loadSlots() {
+      selectedTime = null;
+      const dateStr = document.getElementById('booking-date').value;
+      const { totalDuration } = getTotals();
+      const box = document.getElementById('slots-container');
+
+      if (!dateStr || totalDuration === 0) {
+        box.className = 'msg';
+        box.textContent = '시술 메뉴와 날짜를 선택해 주세요 · Please select services and a date.';
+        return;
+      }
+
+      if (dateStr < getTomorrowStr()) {
+        box.className = 'msg';
+        box.textContent = '당일 온라인 예약은 불가합니다 · Same-day online booking is unavailable.';
+        return;
+      }
+
+      box.className = 'msg';
+      box.textContent = '예약 가능 시간을 확인 중입니다 · Checking available slots...';
+
+      try {
+        const data = await callApi({
+          action: 'slots',
+          date: dateStr,
+          duration: String(totalDuration),
+          designer: selectedDesigner
+        });
+        const slots = data.slots || [];
+        box.innerHTML = '';
+        if (slots.length === 0) {
+          box.className = 'msg';
+          box.textContent = '예약 가능한 시간이 없습니다 · No available slots.';
+          return;
+        }
+        box.className = 'slots-grid';
+        slots.forEach(slot => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'slot-btn';
+          btn.textContent = slot.time;
+          btn.disabled = !slot.available;
+          btn.onclick = () => {
+            document.querySelectorAll('.slot-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            selectedTime = slot.time;
+          };
+          box.appendChild(btn);
+        });
+      } catch (err) {
+        box.className = 'msg';
+        box.textContent = `시간 조회 중 오류가 발생했습니다 (${err.message}). 잠시 후 다시 시도해 주세요.`;
+      }
+    }
+
+    async function submitBooking() {
+      const { totalDuration, totalPrice, servicesText } = getTotals();
+      const date = document.getElementById('booking-date').value;
+      const name = document.getElementById('cust-name').value.trim();
+      const phone = document.getElementById('cust-phone').value.trim();
+      const email = document.getElementById('cust-email').value.trim();
+      const notes = document.getElementById('cust-notes').value.trim();
+
+      if (totalDuration === 0) return alert('시술 메뉴를 선택해 주세요 · Please select at least one service.');
+      if (!date || date < getTomorrowStr()) return alert('당일 예약은 불가합니다. 내일 이후 날짜를 선택해 주세요 · Please select tomorrow or later.');
+      if (!selectedTime) return alert('예약 시간을 선택해 주세요 · Please select a time slot.');
+      if (!name || !phone) return alert('성함과 연락처를 입력해 주세요 · Please enter name and phone.');
+
+      const btn = document.getElementById('submit-btn');
+      btn.disabled = true;
+      btn.textContent = '예약 처리 중 · Processing...';
+
+      try {
+        const res = await callApi({
+          action: 'book',
+          date: date,
+          time: selectedTime,
+          name: name,
+          phone: phone,
+          email: email,
+          notes: notes,
+          preferredDesigner: selectedDesigner,
+          totalDuration: String(totalDuration),
+          totalPrice: String(totalPrice),
+          servicesText: servicesText
+        });
+        alert(res.message);
+        if (res.success) {
+          selectedIndices.clear();
+          document.querySelectorAll('.service-item').forEach(el => el.classList.remove('selected'));
+          updateSummary();
+          loadSlots();
+        }
+      } catch (err) {
+        alert(`예약 처리 중 통신 오류가 발생했습니다 (${err.message}). 잠시 후 다시 시도해 주세요.`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '예약 확정하기 · Confirm Booking';
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
