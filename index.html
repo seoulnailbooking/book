@@ -435,7 +435,7 @@
   </div>
 
   <script>
-    const API_URL = "https://script.google.com/macros/s/AKfycbzVlZ8z6rwYyvfMgD7YPL0Ci5Vht6pZDXhve2JSr-R8dfsGBidqWIFzJLDIEbg8EmjqeA/exec";
+    const API_URL = "https://script.google.com/macros/s/AKfycbxPCvCCDpMyOjRr4CcGRyc1d2BfOTvtf9qxo5MN_OYhQWpSNo8od2jKsrdeUfcjxlk/exec";
 
     const MENU_ITEMS = [
       { name: "Gel Mani · 젤 매니큐어", price: 50, duration: 60 },
@@ -473,38 +473,21 @@
     let selectedDesigner = "ANY";
     let selectedTime = null;
 
-    // 아이폰 Safari / 인스타 인앱 브라우저에서도 CORS 없이 작동하는 JSONP 호출기
-    function callAppsScript(params) {
-      return new Promise((resolve, reject) => {
-        const cbName = "__snsCb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
-        const query = new URLSearchParams(params);
-        query.set("callback", cbName);
-
-        const script = document.createElement("script");
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error("요청 시간 초과"));
-        }, 15000);
-
-        function cleanup() {
-          clearTimeout(timer);
-          if (script.parentNode) script.parentNode.removeChild(script);
-          try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
-        }
-
-        window[cbName] = function(data) {
-          cleanup();
-          resolve(data);
-        };
-
-        script.onerror = function() {
-          cleanup();
-          reject(new Error("서버 연결 실패 (Apps Script 배포 권한 확인 필요)"));
-        };
-
-        script.src = `${API_URL}?${query.toString()}`;
-        document.body.appendChild(script);
+    // 커스텀 헤더 없는 단순 GET 요청으로 CORS 프리플라이트와 nosniff 차단 우회
+    async function callAppsScript(params) {
+      const query = new URLSearchParams(params);
+      const url = `${API_URL}?${query.toString()}`;
+      const res = await fetch(url, {
+        method: "GET",
+        mode: "cors",
+        redirect: "follow",
+        credentials: "omit"
       });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const text = await res.text();
+      return JSON.parse(text);
     }
 
     function openBookingForm() {
